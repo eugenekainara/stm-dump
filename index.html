@@ -1,0 +1,1467 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>STM32 WebUSB DFU Firmware Dumper</title>
+  <script>
+    (function () {
+      var mode = "auto";
+      try {
+        var saved = window.localStorage && window.localStorage.getItem("stm32_dfu_theme_mode");
+        if (saved === "light" || saved === "dark" || saved === "auto") {
+          mode = saved;
+        }
+      } catch (e) {}
+      var hour = new Date().getHours();
+      var resolved = mode === "auto" ? (hour >= 6 && hour < 18 ? "light" : "dark") : mode;
+      document.documentElement.setAttribute("data-theme", resolved);
+      document.documentElement.setAttribute("data-theme-mode", mode);
+    })();
+  </script>
+  <style>
+    html[data-theme="light"] {
+      color-scheme: light;
+      --bg: #f4f6f9;
+      --surface: #ffffff;
+      --surface-alt: #f8fafc;
+      --border: #d8e0ea;
+      --text: #0f172a;
+      --text-muted: #475569;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --accent-soft: rgba(37, 99, 235, 0.1);
+      --success: #15803d;
+      --success-bg: #dcfce7;
+      --warn: #b45309;
+      --warn-bg: #fef3c7;
+      --danger: #b91c1c;
+      --danger-bg: #fee2e2;
+      --log-bg: #0f172a;
+      --log-text: #e2e8f0;
+      --shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+    }
+
+    html[data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-alt: #1e293b;
+      --border: #2b384c;
+      --text: #f1f5f9;
+      --text-muted: #94a3b8;
+      --accent: #3b82f6;
+      --accent-hover: #60a5fa;
+      --accent-soft: rgba(59, 130, 246, 0.16);
+      --success: #4ade80;
+      --success-bg: rgba(22, 101, 52, 0.35);
+      --warn: #fbbf24;
+      --warn-bg: rgba(146, 64, 14, 0.35);
+      --danger: #f87171;
+      --danger-bg: rgba(153, 27, 27, 0.35);
+      --log-bg: #060a14;
+      --log-text: #cbd5e1;
+      --shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 24px 16px 48px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      transition: background 0.18s ease, color 0.18s ease;
+    }
+
+    .container {
+      max-width: 920px;
+      margin: 0 auto;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .title-group h1 {
+      margin: 0;
+      font-size: 1.45rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .title-group p {
+      margin: 2px 0 0;
+      font-size: 0.9rem;
+      color: var(--text-muted);
+    }
+
+    .header-controls {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      width: 210px;
+      max-width: 100%;
+      flex-shrink: 0;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+    }
+
+    #conn-text {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .status-dot {
+      flex-shrink: 0;
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #94a3b8;
+    }
+
+    .status-pill.connected {
+      color: var(--success);
+      background: var(--success-bg);
+      border-color: transparent;
+    }
+
+    .status-pill.connected .status-dot {
+      background: var(--success);
+    }
+
+    .theme-switcher {
+      flex-shrink: 0;
+      white-space: nowrap;
+      display: inline-flex;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 3px;
+      gap: 2px;
+    }
+
+    .theme-btn {
+      min-width: 56px;
+      text-align: center;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 0.8rem;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .theme-btn:hover {
+      color: var(--text);
+    }
+
+    .theme-btn.active {
+      background: var(--accent);
+      color: #ffffff;
+    }
+
+    .banner {
+      display: none;
+      padding: 12px 16px;
+      border-radius: 10px;
+      margin-bottom: 16px;
+      font-size: 0.88rem;
+      border: 1px solid var(--border);
+    }
+
+    .banner.warn {
+      background: var(--warn-bg);
+      color: var(--warn);
+      border-color: rgba(217, 119, 6, 0.35);
+    }
+
+    .banner.danger {
+      background: var(--danger-bg);
+      color: var(--danger);
+      border-color: rgba(220, 38, 38, 0.35);
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 16px;
+      box-shadow: var(--shadow);
+    }
+
+    .card h2 {
+      margin: 0 0 14px;
+      font-size: 1.05rem;
+      font-weight: 650;
+    }
+
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+
+    button.btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 10px 16px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    button.btn:hover:not(:disabled) {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    button.btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+
+    button.btn.primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+
+    button.btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 14px;
+      margin-top: 14px;
+    }
+
+    .field label {
+      display: block;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-bottom: 5px;
+    }
+
+    .field input,
+    .field select {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      font-size: 0.88rem;
+      font-family: inherit;
+    }
+
+    .checkbox-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+      margin-top: 14px;
+      font-size: 0.86rem;
+      color: var(--text-muted);
+    }
+
+    .checkbox-row label {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .progress-wrap {
+      margin-top: 16px;
+    }
+
+    .progress-header {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+
+    .progress-bar {
+      width: 100%;
+      height: 10px;
+      border-radius: 999px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      transition: width 0.12s ease;
+    }
+
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .stat-box {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+
+    .stat-box .label {
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+
+    .stat-box .value {
+      font-size: 0.98rem;
+      font-weight: 700;
+      margin-top: 2px;
+    }
+
+    pre.hex-preview {
+      margin: 10px 0 0;
+      padding: 12px;
+      border-radius: 8px;
+      background: var(--log-bg);
+      color: var(--log-text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.8rem;
+      overflow-x: auto;
+    }
+
+    .log-box {
+      background: var(--log-bg);
+      color: var(--log-text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.8rem;
+      padding: 12px;
+      border-radius: 8px;
+      height: 210px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="title-group">
+        <h1>STM32 WebUSB DFU Firmware Dumper</h1>
+        <p>Read internal flash over WebUSB DFU and export Betaflight-ready .hex or raw .bin</p>
+      </div>
+      <div class="header-controls">
+        <div class="theme-switcher" role="group" aria-label="Theme switcher">
+          <button type="button" class="theme-btn" id="theme-auto" onclick="setThemeMode('auto')">Auto</button>
+          <button type="button" class="theme-btn" id="theme-light" onclick="setThemeMode('light')">Light</button>
+          <button type="button" class="theme-btn" id="theme-dark" onclick="setThemeMode('dark')">Dark</button>
+        </div>
+        <div class="status-pill" id="conn-pill">
+          <span class="status-dot"></span>
+          <span id="conn-text">Disconnected</span>
+        </div>
+      </div>
+    </header>
+
+    <div class="banner warn" id="iframe-banner">
+      <strong>Sandboxed Preview Detected:</strong> Chrome blocks WebUSB and Web Serial inside embedded preview iframes. Download this HTML file and open it directly in a Chrome tab (<code>file://</code> or <code>http://localhost</code>) to connect to your flight controller.
+    </div>
+
+    <div class="banner danger" id="api-banner">
+      <strong>WebUSB Unavailable:</strong> Please use a desktop Chromium browser (Chrome, Edge, Opera) over <code>https://</code>, <code>http://localhost</code>, or a local file.
+    </div>
+
+    <div class="card">
+      <h2>1. Device Connection</h2>
+      <div class="btn-row">
+        <button type="button" class="btn primary" id="btn-connect" onclick="connectDevice()">Connect Device</button>
+        <button type="button" class="btn" id="btn-disconnect" onclick="disconnectDevice()" disabled>Disconnect</button>
+      </div>
+      <div class="checkbox-row">
+        <label>
+          <input type="checkbox" id="chk-all-usb" />
+          Show every USB device in the picker (for boards with an unlisted VID/PID)
+        </label>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>2. Flash Read &amp; Export Settings</h2>
+      <div class="grid">
+        <div class="field">
+          <label for="mcu-preset">MCU Preset</label>
+          <select id="mcu-preset" onchange="applyPreset()">
+            <option value="0x08000000:1048576:stm32f405">STM32F405 (1 MB)</option>
+            <option value="0x08000000:524288:stm32f411">STM32F411 (512 KB)</option>
+            <option value="0x08000000:524288:stm32f722">STM32F722 (512 KB)</option>
+            <option value="0x08000000:1048576:stm32f745">STM32F745 (1 MB)</option>
+            <option value="0x08000000:2097152:stm32f765">STM32F765 (2 MB)</option>
+            <option value="0x08000000:2097152:stm32h743">STM32H743 (2 MB)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="start-addr">Start Address (Hex)</label>
+          <input type="text" id="start-addr" value="0x08000000" />
+        </div>
+        <div class="field">
+          <label for="flash-size">Max Read Length (Bytes)</label>
+          <input type="number" id="flash-size" value="1048576" step="1024" />
+        </div>
+        <div class="field">
+          <label for="file-format">Output File Format</label>
+          <select id="file-format" onchange="syncFilenameExt()">
+            <option value="hex" selected>Intel HEX (.hex) &mdash; Betaflight Ready</option>
+            <option value="bin">Raw Binary (.bin)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="file-name">Output Filename</label>
+          <input type="text" id="file-name" value="stm32f405_firmware_dump.hex" />
+        </div>
+      </div>
+
+      <div class="checkbox-row">
+        <label>
+          <input type="checkbox" id="chk-smart-trim" checked />
+          Smart Trim Empty Flash (stop early after 16 KB of erased 0xFF &amp; strip trailing 0xFF)
+        </label>
+      </div>
+
+      <div class="btn-row" style="margin-top: 16px;">
+        <button type="button" class="btn primary" id="btn-dump" onclick="dumpFirmware()" disabled>
+          Dump &amp; Download Firmware
+        </button>
+      </div>
+
+      <div class="progress-wrap">
+        <div class="progress-header">
+          <span id="progress-label">Idle</span>
+          <span id="progress-pct">0%</span>
+        </div>
+        <div class="progress-bar">
+          <div class="progress-fill" id="progress-fill"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" id="result-card" style="display: none;">
+      <h2>3. Dump Verification &amp; Re-Download</h2>
+      <div class="summary-grid">
+        <div class="stat-box">
+          <div class="label">Saved Payload</div>
+          <div class="value" id="stat-saved">-</div>
+        </div>
+        <div class="stat-box">
+          <div class="label">Trimmed / Saved Space</div>
+          <div class="value" id="stat-trimmed">-</div>
+        </div>
+        <div class="stat-box">
+          <div class="label">RDP Status Check</div>
+          <div class="value" id="stat-rdp">-</div>
+        </div>
+        <div class="stat-box">
+          <div class="label">Initial SP / Reset Vector</div>
+          <div class="value" id="stat-vectors">-</div>
+        </div>
+      </div>
+      <div class="btn-row">
+        <button type="button" class="btn primary" onclick="triggerSave('hex')">Download .hex</button>
+        <button type="button" class="btn" onclick="triggerSave('bin')">Download .bin</button>
+      </div>
+      <pre class="hex-preview" id="hex-preview"></pre>
+    </div>
+
+    <div class="card">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+        <h2 style="margin: 0;">Activity Log</h2>
+        <button type="button" class="btn" style="padding: 5px 10px; font-size: 0.78rem;" onclick="clearLog()">Clear</button>
+      </div>
+      <div class="log-box" id="log-box" role="log" aria-live="polite"></div>
+    </div>
+  </div>
+
+  <script>
+    var memoryThemeMode = "auto";
+    var dfuDevice = null;
+    var dfuInterfaceNumber = 0;
+    var dfuAltSetting = 0;
+    var dfuTransferSize = 2048;
+    var dfuFlashLayout = null; // { start, end } parsed from the DfuSe interface name
+    var lastDumpBuffer = null;
+    var lastBaseAddress = 0x08000000;
+    var dumpInProgress = false;
+    var rebootInProgress = false;
+    var pendingReboot = null; // { vendorId, productId } waiting for a click to open the serial picker
+
+    // Default picker filters: any DFU-class device, plus every device from the common
+    // flight-controller MCU vendors, so a board running normal firmware (e.g. 0483:5740)
+    // is listed too instead of requiring "show all devices".
+    var DEVICE_PICKER_FILTERS = [
+      { classCode: 0xfe, subclassCode: 0x01 }, // any DFU interface
+      { vendorId: 0x0483 },                    // STMicroelectronics (DFU 0xDF11, VCP 0x5740, ...)
+      { vendorId: 0x2e3c },                    // Artery AT32
+      { vendorId: 0x28e9 },                    // GigaDevice GD32
+      { vendorId: 0x314b }                     // Geehy APM32
+    ];
+
+    var SMART_TRIM_MIN_OFFSET = 16384; // never early-stop inside the first 16 KB
+    var SMART_TRIM_EMPTY_RUN = 16384;  // stop after this many consecutive 0xFF bytes
+
+    var DFU_REQ = {
+      DETACH: 0x00,
+      DNLOAD: 0x01,
+      UPLOAD: 0x02,
+      GETSTATUS: 0x03,
+      CLRSTATUS: 0x04,
+      GETSTATE: 0x05,
+      ABORT: 0x06
+    };
+
+    var DFU_STATE = {
+      appIDLE: 0,
+      appDETACH: 1,
+      dfuIDLE: 2,
+      dfuDNLOAD_SYNC: 3,
+      dfuDNBUSY: 4,
+      dfuDNLOAD_IDLE: 5,
+      dfuMANIFEST_SYNC: 6,
+      dfuMANIFEST: 7,
+      dfuMANIFEST_WAIT_RESET: 8,
+      dfuUPLOAD_IDLE: 9,
+      dfuERROR: 10
+    };
+
+    function hex(n, width) {
+      return "0x" + (n >>> 0).toString(16).toUpperCase().padStart(width || 8, "0");
+    }
+
+    function log(msg) {
+      var box = document.getElementById("log-box");
+      if (!box) return;
+      var now = new Date();
+      var ts = now.toTimeString().split(" ")[0] + "." + String(now.getMilliseconds()).padStart(3, "0");
+      box.textContent += "[" + ts + "] " + msg + "\n";
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function clearLog() {
+      var box = document.getElementById("log-box");
+      if (box) box.textContent = "";
+    }
+
+    function safeGetStorage(key) {
+      try {
+        return window.localStorage ? window.localStorage.getItem(key) : null;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function safeSetStorage(key, val) {
+      try {
+        if (window.localStorage) window.localStorage.setItem(key, val);
+      } catch (e) {}
+    }
+
+    function resolveAutoTheme() {
+      var h = new Date().getHours();
+      return h >= 6 && h < 18 ? "light" : "dark";
+    }
+
+    function applyTheme(mode) {
+      memoryThemeMode = mode;
+      var resolved = mode === "auto" ? resolveAutoTheme() : mode;
+      document.documentElement.setAttribute("data-theme", resolved);
+      document.documentElement.setAttribute("data-theme-mode", mode);
+
+      var btnAuto = document.getElementById("theme-auto");
+      var btnLight = document.getElementById("theme-light");
+      var btnDark = document.getElementById("theme-dark");
+      if (btnAuto) {
+        btnAuto.classList.toggle("active", mode === "auto");
+        btnAuto.textContent = "Auto";
+        btnAuto.title = "Auto: follows local time (currently " + (resolved === "light" ? "Light" : "Dark") + ")";
+      }
+      if (btnLight) btnLight.classList.toggle("active", mode === "light");
+      if (btnDark) btnDark.classList.toggle("active", mode === "dark");
+    }
+
+    function setThemeMode(mode) {
+      safeSetStorage("stm32_dfu_theme_mode", mode);
+      applyTheme(mode);
+    }
+
+    // Keeps every button's enabled state consistent with connection / busy state.
+    function refreshButtons() {
+      var connected = !!dfuDevice;
+      var busy = dumpInProgress || rebootInProgress;
+      var set = function (id, disabled) {
+        var el = document.getElementById(id);
+        if (el) el.disabled = disabled;
+      };
+      set("btn-dump", !connected || busy);
+      set("btn-disconnect", !connected || dumpInProgress);
+      set("btn-connect", busy);
+    }
+
+    function setConnectedState(connected, label) {
+      var pill = document.getElementById("conn-pill");
+      var text = document.getElementById("conn-text");
+      if (pill) pill.classList.toggle("connected", connected);
+      if (text) text.textContent = label || (connected ? "Connected (DFU)" : "Disconnected");
+      refreshButtons();
+    }
+
+    function setProgress(pct, label) {
+      var fill = document.getElementById("progress-fill");
+      var pctEl = document.getElementById("progress-pct");
+      var lblEl = document.getElementById("progress-label");
+      var clamped = Math.max(0, Math.min(100, pct));
+      if (fill) fill.style.width = clamped.toFixed(1) + "%";
+      if (pctEl) pctEl.textContent = Math.round(clamped) + "%";
+      if (lblEl && label) lblEl.textContent = label;
+    }
+
+    function applyPreset() {
+      var preset = document.getElementById("mcu-preset").value.split(":");
+      document.getElementById("start-addr").value = preset[0];
+      document.getElementById("flash-size").value = preset[1];
+      var ext = document.getElementById("file-format").value;
+      document.getElementById("file-name").value = preset[2] + "_firmware_dump." + ext;
+    }
+
+    function syncFilenameExt() {
+      var ext = document.getElementById("file-format").value;
+      var input = document.getElementById("file-name");
+      input.value = input.value.replace(/\.(hex|bin)$/i, "") + "." + ext;
+    }
+
+    function sleep(ms) {
+      return new Promise(function (resolve) {
+        setTimeout(resolve, ms);
+      });
+    }
+
+    // ---------------------------------------------------------------- DFU core
+
+    async function dfuGetStatus(device, iface) {
+      var res = await device.controlTransferIn(
+        {
+          requestType: "class",
+          recipient: "interface",
+          request: DFU_REQ.GETSTATUS,
+          value: 0,
+          index: iface
+        },
+        6
+      );
+      if (res.status !== "ok" || !res.data || res.data.byteLength < 6) {
+        throw new Error("DFU GETSTATUS failed");
+      }
+      var dv = res.data;
+      var status = dv.getUint8(0);
+      var pollTimeout = dv.getUint8(1) | (dv.getUint8(2) << 8) | (dv.getUint8(3) << 16);
+      var state = dv.getUint8(4);
+      return { status: status, pollTimeout: pollTimeout, state: state };
+    }
+
+    async function dfuClearStatus(device, iface) {
+      await device.controlTransferOut({
+        requestType: "class",
+        recipient: "interface",
+        request: DFU_REQ.CLRSTATUS,
+        value: 0,
+        index: iface
+      });
+    }
+
+    async function dfuAbort(device, iface) {
+      await device.controlTransferOut({
+        requestType: "class",
+        recipient: "interface",
+        request: DFU_REQ.ABORT,
+        value: 0,
+        index: iface
+      });
+    }
+
+    async function ensureDfuIdle(device, iface) {
+      var st = await dfuGetStatus(device, iface);
+      if (st.state === DFU_STATE.dfuERROR) {
+        await dfuClearStatus(device, iface);
+        st = await dfuGetStatus(device, iface);
+      }
+      if (st.state !== DFU_STATE.dfuIDLE) {
+        await dfuAbort(device, iface);
+        st = await dfuGetStatus(device, iface);
+      }
+      if (st.state !== DFU_STATE.dfuIDLE) {
+        throw new Error("Could not bring device to dfuIDLE (state=" + st.state + ", status=0x" + st.status.toString(16) + ")");
+      }
+      return st;
+    }
+
+    async function dfuseSetAddressPointer(device, iface, address) {
+      var payload = new Uint8Array(5);
+      payload[0] = 0x21;
+      payload[1] = address & 0xff;
+      payload[2] = (address >>> 8) & 0xff;
+      payload[3] = (address >>> 16) & 0xff;
+      payload[4] = (address >>> 24) & 0xff;
+
+      var out = await device.controlTransferOut(
+        {
+          requestType: "class",
+          recipient: "interface",
+          request: DFU_REQ.DNLOAD,
+          value: 0,
+          index: iface
+        },
+        payload
+      );
+      if (out.status !== "ok") {
+        throw new Error("DfuSe Set Address Pointer transfer failed");
+      }
+
+      // First GETSTATUS executes the command; poll until the device leaves dfuDNBUSY.
+      var st = await dfuGetStatus(device, iface);
+      var polls = 0;
+      while (st.state === DFU_STATE.dfuDNBUSY && polls++ < 50) {
+        await sleep(Math.max(st.pollTimeout, 5));
+        st = await dfuGetStatus(device, iface);
+      }
+      if (st.status !== 0x00 || st.state === DFU_STATE.dfuERROR) {
+        throw new Error("DfuSe Set Address rejected (status 0x" + st.status.toString(16) + ", state " + st.state + ")");
+      }
+    }
+
+    async function dfuseReadBlock(device, iface, blockNum, length) {
+      var res = await device.controlTransferIn(
+        {
+          requestType: "class",
+          recipient: "interface",
+          request: DFU_REQ.UPLOAD,
+          value: blockNum,
+          index: iface
+        },
+        length
+      );
+      if (res.status !== "ok" || !res.data) {
+        throw new Error(
+          "DFU UPLOAD failed at block " + blockNum + " (" + res.status + "). " +
+          "The address may be outside readable flash, or Readout Protection (RDP) is active."
+        );
+      }
+      return new Uint8Array(res.data.buffer, res.data.byteOffset, res.data.byteLength);
+    }
+
+    // Reads wTransferSize from the DFU functional descriptor (type 0x21) in the
+    // configuration descriptor. DfuSe maps block N to address + (N-2)*wTransferSize,
+    // so using the wrong size would silently produce a corrupted dump.
+    async function readDfuTransferSize(device) {
+      try {
+        var setup = { requestType: "standard", recipient: "device", request: 0x06, value: 0x0200, index: 0 };
+        var head = await device.controlTransferIn(setup, 9);
+        if (head.status !== "ok" || !head.data || head.data.byteLength < 9) return null;
+        var total = head.data.getUint16(2, true);
+        var full = await device.controlTransferIn(setup, total);
+        if (full.status !== "ok" || !full.data) return null;
+        var dv = full.data;
+        var pos = 0;
+        while (pos + 2 <= dv.byteLength) {
+          var len = dv.getUint8(pos);
+          var type = dv.getUint8(pos + 1);
+          if (len < 2) break;
+          if (type === 0x21 && len >= 9 && pos + len <= dv.byteLength) {
+            var size = dv.getUint16(pos + 5, true);
+            return size > 0 ? size : null;
+          }
+          pos += len;
+        }
+      } catch (e) {}
+      return null;
+    }
+
+    // Parses a DfuSe interface string such as
+    //   "@Internal Flash  /0x08000000/04*016Kg,01*064Kg,07*128Kg"
+    function parseDfuseLayout(name) {
+      var m = /^@[^\/]*\/\s*0x([0-9a-fA-F]+)\s*\/(.+)$/.exec(name || "");
+      if (!m) return null;
+      var start = parseInt(m[1], 16) >>> 0;
+      var size = 0;
+      var parts = m[2].split(",");
+      for (var i = 0; i < parts.length; i++) {
+        var s = /^\s*(\d+)\*(\d+)([BKM ]?)([a-g])\s*$/i.exec(parts[i]);
+        if (!s) return null;
+        var mult = s[3].toUpperCase() === "K" ? 1024 : s[3].toUpperCase() === "M" ? 1048576 : 1;
+        size += parseInt(s[1], 10) * parseInt(s[2], 10) * mult;
+      }
+      return size > 0 ? { start: start, end: start + size } : null;
+    }
+
+    function findDfuInterface(device) {
+      if (!device || !device.configuration) return null;
+      var interfaces = device.configuration.interfaces || [];
+      var first = null;
+      for (var i = 0; i < interfaces.length; i++) {
+        var iface = interfaces[i];
+        var alts = iface.alternates || [];
+        for (var j = 0; j < alts.length; j++) {
+          var alt = alts[j];
+          if (alt.interfaceClass === 0xfe && alt.interfaceSubclass === 0x01) {
+            var info = {
+              interfaceNumber: iface.interfaceNumber,
+              alternateSetting: alt.alternateSetting,
+              interfaceProtocol: alt.interfaceProtocol,
+              interfaceName: alt.interfaceName || ""
+            };
+            // Prefer the internal-flash alternate (the others are option bytes / OTP / etc.)
+            if (/^@\s*internal\s*flash/i.test(info.interfaceName)) return info;
+            if (!first) first = info;
+          }
+        }
+      }
+      return first;
+    }
+
+    async function openDfuUsbDevice(device) {
+      var claimed = false;
+      var info = null;
+      var notDfu = function () {
+        var e = new Error("Device is not in DFU mode.");
+        e.notDfu = true;
+        e.device = device;
+        return e;
+      };
+      try {
+        try {
+          await device.open();
+        } catch (e) {
+          // A normal-mode FC is usually owned by the OS serial driver, so open() is denied.
+          if (device.productId !== 0xdf11) throw notDfu();
+          throw e;
+        }
+        if (!device.configuration) {
+          await device.selectConfiguration(1);
+        }
+        info = findDfuInterface(device);
+        if (!info) {
+          throw notDfu();
+        }
+
+        await device.claimInterface(info.interfaceNumber);
+        claimed = true;
+
+        if (info.interfaceProtocol === 0x01) {
+          log("Device is in runtime DFU mode; sending DFU_DETACH...");
+          await device.controlTransferOut({
+            requestType: "class",
+            recipient: "interface",
+            request: DFU_REQ.DETACH,
+            value: 1000,
+            index: info.interfaceNumber
+          });
+          // Devices without bitWillDetach need a USB reset to actually switch modes.
+          try { await device.reset(); } catch (e) {}
+          try { await device.close(); } catch (e) {}
+          log("DFU_DETACH sent. Waiting for STM32 BOOTLOADER re-enumeration...");
+          return false;
+        }
+
+        await device.selectAlternateInterface(info.interfaceNumber, info.alternateSetting);
+
+        dfuInterfaceNumber = info.interfaceNumber;
+        dfuAltSetting = info.alternateSetting;
+        dfuFlashLayout = parseDfuseLayout(info.interfaceName);
+
+        var ts = await readDfuTransferSize(device);
+        dfuTransferSize = ts || 2048;
+
+        var st = await ensureDfuIdle(device, dfuInterfaceNumber);
+        dfuDevice = device;
+
+        var name = device.productName || "STM32 BOOTLOADER";
+        setConnectedState(true, name);
+        log("Connected to " + name + " (iface " + dfuInterfaceNumber + ", alt " + dfuAltSetting + ", state=" + st.state + ").");
+        log("Transfer size: " + dfuTransferSize + " B" + (ts ? "" : " (descriptor unreadable, using default)") + ".");
+        if (info.interfaceName) log("Memory layout: " + info.interfaceName.trim());
+        if (dfuFlashLayout) {
+          log("Detected flash " + hex(dfuFlashLayout.start) + " - " + hex(dfuFlashLayout.end - 1) +
+              " (" + ((dfuFlashLayout.end - dfuFlashLayout.start) / 1024) + " KB).");
+        }
+        return true;
+      } catch (err) {
+        if (claimed) {
+          try { await device.releaseInterface(info.interfaceNumber); } catch (e) {}
+        }
+        try { await device.close(); } catch (e) {}
+        throw err;
+      }
+    }
+
+    function describeConnectError(err) {
+      var msg = (err && err.message) || String(err);
+      if (/not in DFU mode/.test(msg)) return msg;
+      if (/access denied|unable to claim|claimInterface/i.test(msg) || (err && err.name === "SecurityError")) {
+        msg += " - on Windows bind the WinUSB driver (Zadig / ImpulseRC Driver Fixer); on Linux check udev rules.";
+      }
+      return msg;
+    }
+
+    function setConnectLabel(text) {
+      var b = document.getElementById("btn-connect");
+      if (b) b.textContent = text;
+    }
+
+    async function connectDevice() {
+      if (!navigator.usb) {
+        log("ERROR: WebUSB (navigator.usb) is not supported in this browser context.");
+        return;
+      }
+
+      // Second click after a flight controller was found in normal mode: this click is the
+      // user gesture Web Serial needs to show its port picker.
+      if (pendingReboot) {
+        var pending = pendingReboot;
+        pendingReboot = null;
+        setConnectLabel("Connect Device");
+        await rebootToDfu(pending.vendorId, pending.productId, { unfiltered: true });
+        return;
+      }
+
+      try {
+        if (dfuDevice) await disconnectDevice();
+
+        // A bootloader this site was already granted access to connects without a picker.
+        var known = await navigator.usb.getDevices();
+        for (var k = 0; k < known.length; k++) {
+          if (known[k].vendorId === 0x0483 && known[k].productId === 0xdf11 && !known[k].opened) {
+            try {
+              if (await openDfuUsbDevice(known[k])) return;
+            } catch (e) { /* fall through to the picker */ }
+          }
+        }
+
+        var showAll = document.getElementById("chk-all-usb").checked;
+        var filters = showAll ? [] : DEVICE_PICKER_FILTERS;
+        var device = await navigator.usb.requestDevice({ filters: filters });
+        var ready = await openDfuUsbDevice(device);
+        if (!ready) {
+          await waitForDfuEnumeration(6000);
+        }
+      } catch (err) {
+        if (err && err.name === "NotFoundError") {
+          log("USB device selection cancelled.");
+        } else if (err && err.notDfu) {
+          var d = err.device;
+          log("Device " + hex(d.vendorId, 4).slice(2) + ":" + hex(d.productId, 4).slice(2) +
+              (d.productName ? " (" + d.productName + ")" : "") + " is not in DFU mode; rebooting it into the bootloader...");
+          await rebootToDfu(d.vendorId, d.productId);
+        } else {
+          log("Connection error: " + describeConnectError(err));
+        }
+      }
+    }
+
+    // Finds the serial port that belongs to the USB device the user just picked.
+    async function findOrRequestSerialPort(vendorId, productId, unfiltered) {
+      var ports = await navigator.serial.getPorts();
+      for (var i = 0; i < ports.length; i++) {
+        var info = ports[i].getInfo();
+        if (info.usbVendorId === vendorId && info.usbProductId === productId) return ports[i];
+      }
+      return unfiltered
+        ? navigator.serial.requestPort()
+        : navigator.serial.requestPort({ filters: [{ usbVendorId: vendorId, usbProductId: productId }] });
+    }
+
+    // Sends MSP_REBOOT (bootloader) + CLI fallbacks to a flight controller that is running
+    // normal firmware, then waits for the STM32 bootloader to enumerate.
+    async function rebootToDfu(vendorId, productId, opts) {
+      opts = opts || {};
+      if (!navigator.serial) {
+        log("Web Serial is unavailable here, so the board cannot be rebooted automatically. " +
+            "Hold BOOT while plugging in USB, then click Connect Device.");
+        return;
+      }
+      if (rebootInProgress) return;
+      rebootInProgress = true;
+      refreshButtons();
+
+      var port = null;
+      var sent = false;
+      try {
+        var pickStart = Date.now();
+        try {
+          port = await findOrRequestSerialPort(vendorId, productId, opts.unfiltered);
+        } catch (e) {
+          // SecurityError: the click that opened the USB picker has expired.
+          // Instant NotFoundError: Chrome dismissed the picker itself (a person cannot
+          // cancel in a few milliseconds). Both need a fresh, deliberate click.
+          var dismissed = e && e.name === "NotFoundError" && Date.now() - pickStart < 500;
+          if (e && (e.name === "SecurityError" || dismissed) && !(dismissed && opts.unfiltered)) {
+            pendingReboot = { vendorId: vendorId, productId: productId };
+            setConnectLabel("Select serial port to reboot FC");
+            log("Click 'Select serial port to reboot FC' and choose the board's serial port (the browser needs a fresh click for this picker).");
+            rebootInProgress = false;
+            refreshButtons();
+            return;
+          }
+          if (dismissed) {
+            throw new Error("The browser closed the serial port picker immediately. Make sure no other tab or app " +
+              "(e.g. Betaflight Configurator) is connected to the board, reload this page, and try again.");
+          }
+          throw e;
+        }
+        try {
+          await port.open({ baudRate: 115200 });
+        } catch (e) {
+          throw new Error("Could not open the serial port (" + (e.message || e) + "). " +
+            "Close Betaflight Configurator or any other app/tab connected to the board, then try again.");
+        }
+
+        var writer = port.writable.getWriter();
+        try {
+          // MSP v1 MSP_REBOOT (0x44) with payload 0x01 = "reboot to ROM bootloader".
+          // Frame: '$' 'M' '<' len cmd payload checksum(len ^ cmd ^ payload)
+          // Without the payload byte the FC just reboots back into firmware.
+          var mspReboot = new Uint8Array([0x24, 0x4d, 0x3c, 0x01, 0x44, 0x01, 0x44]);
+          await writer.write(mspReboot);
+          sent = true;
+          await sleep(80);
+          // CLI fallback: '#' enters CLI; 'bl' (Betaflight) / 'dfu' (INAV) reboot to bootloader.
+          var cli = new TextEncoder().encode("#\r\nbl\r\ndfu\r\n");
+          await writer.write(cli);
+        } catch (e) {
+          // The FC may reboot (and drop the port) mid-write; that is the expected outcome.
+          if (!sent) throw e;
+        } finally {
+          try { writer.releaseLock(); } catch (e) {}
+        }
+        await sleep(120);
+      } catch (err) {
+        if (err && err.name === "NotFoundError") {
+          log("Serial port selection cancelled.");
+        } else {
+          log("Reboot error: " + (err.message || err));
+        }
+        sent = false;
+      } finally {
+        // The port normally vanishes when the FC reboots, so close errors are expected.
+        if (port) {
+          try { await port.close(); } catch (e) {}
+        }
+      }
+
+      try {
+        if (sent) {
+          log("Reboot command sent. Waiting for STM32 BOOTLOADER (0483:DF11) on USB...");
+          await waitForDfuEnumeration(5000);
+        }
+      } finally {
+        rebootInProgress = false;
+        refreshButtons();
+      }
+    }
+
+    // Note: navigator.usb.getDevices() only lists devices this site already has
+    // permission for. A bootloader that has never been granted must be picked via
+    // "Connect Device" (WebUSB requires a user click), so a timeout here is normal
+    // on the first run.
+    async function waitForDfuEnumeration(timeoutMs) {
+      var start = Date.now();
+      while (Date.now() - start < timeoutMs) {
+        var devices = await navigator.usb.getDevices();
+        for (var i = 0; i < devices.length; i++) {
+          if (devices[i].vendorId === 0x0483 && devices[i].productId === 0xdf11 && !devices[i].opened) {
+            try {
+              if (await openDfuUsbDevice(devices[i])) return true;
+            } catch (e) {
+              log("Auto-connect failed: " + describeConnectError(e));
+              return false;
+            }
+          }
+        }
+        await sleep(350);
+      }
+      log("If the bootloader is in DFU mode, click 'Connect Device' and pick STM32 BOOTLOADER (browsers need a click to grant access to a newly enumerated USB device).");
+      return false;
+    }
+
+    async function disconnectDevice() {
+      if (dfuDevice) {
+        try {
+          await dfuDevice.releaseInterface(dfuInterfaceNumber);
+        } catch (e) {}
+        try {
+          await dfuDevice.close();
+        } catch (e) {}
+      }
+      dfuDevice = null;
+      dfuFlashLayout = null;
+      setConnectedState(false, "Disconnected");
+      setProgress(0, "Idle");
+      log("Disconnected.");
+    }
+
+    function onUsbDisconnect(event) {
+      if (dfuDevice && event.device === dfuDevice) {
+        dfuDevice = null;
+        dfuFlashLayout = null;
+        setConnectedState(false, "Disconnected");
+        setProgress(0, "Idle");
+        log("USB device unplugged.");
+      }
+    }
+
+    // ------------------------------------------------------------ Data helpers
+
+    function isUniformBlock(bytes, fillByte) {
+      for (var i = 0; i < bytes.length; i++) {
+        if (bytes[i] !== fillByte) return false;
+      }
+      return true;
+    }
+
+    // Only erased-flash 0xFF is trimmed. Trailing 0x00 bytes can be real data (for
+    // example the .data load image), so removing them would change the firmware.
+    function trimTrailingEmpty(buffer) {
+      var end = buffer.length;
+      while (end > 0 && buffer[end - 1] === 0xff) {
+        end--;
+      }
+      var aligned = Math.min(buffer.length, Math.ceil(end / 16) * 16);
+      return aligned > 0 ? buffer.slice(0, aligned) : buffer.slice(0, Math.min(256, buffer.length));
+    }
+
+    function buildIntelHex(bytes, baseAddress) {
+      var lines = [];
+      var currentUpper = -1;
+      var recordSize = 16;
+      var offset = 0;
+
+      function h2(v) {
+        return (v & 0xff).toString(16).toUpperCase().padStart(2, "0");
+      }
+
+      while (offset < bytes.length) {
+        var absAddr = (baseAddress + offset) >>> 0;
+        var upper = (absAddr >>> 16) & 0xffff;
+        var lower = absAddr & 0xffff;
+
+        // A record must never cross a 64 KB segment boundary (unaligned start address).
+        var chunkLen = Math.min(recordSize, bytes.length - offset, 0x10000 - lower);
+
+        var allBlank = true;
+        for (var k = 0; k < chunkLen; k++) {
+          if (bytes[offset + k] !== 0xff) {
+            allBlank = false;
+            break;
+          }
+        }
+        if (allBlank) {
+          offset += chunkLen;
+          continue;
+        }
+
+        if (upper !== currentUpper) {
+          currentUpper = upper;
+          var uHi = (upper >>> 8) & 0xff;
+          var uLo = upper & 0xff;
+          var extSum = (0x02 + 0x00 + 0x00 + 0x04 + uHi + uLo) & 0xff;
+          lines.push(":02000004" + h2(uHi) + h2(uLo) + h2((~extSum + 1) & 0xff));
+        }
+
+        var lHi = (lower >>> 8) & 0xff;
+        var lLo = lower & 0xff;
+        var sum = chunkLen + lHi + lLo;
+        var hexData = "";
+        for (var i = 0; i < chunkLen; i++) {
+          var b = bytes[offset + i];
+          sum += b;
+          hexData += h2(b);
+        }
+        lines.push(":" + h2(chunkLen) + h2(lHi) + h2(lLo) + "00" + hexData + h2((~sum + 1) & 0xff));
+        offset += chunkLen;
+      }
+
+      lines.push(":00000001FF");
+      return lines.join("\r\n") + "\r\n";
+    }
+
+    function downloadBlob(blob, filename) {
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () {
+        URL.revokeObjectURL(url);
+      }, 2000);
+    }
+
+    function triggerSave(format) {
+      if (!lastDumpBuffer) return;
+      var rawName = document.getElementById("file-name").value.trim() || "stm32_firmware_dump";
+      var baseName = rawName.replace(/\.(hex|bin)$/i, "").replace(/[\\\/:*?"<>|]+/g, "_");
+      if (format === "hex") {
+        var hexText = buildIntelHex(lastDumpBuffer, lastBaseAddress);
+        downloadBlob(new Blob([hexText], { type: "text/plain;charset=utf-8" }), baseName + ".hex");
+      } else {
+        downloadBlob(new Blob([lastDumpBuffer], { type: "application/octet-stream" }), baseName + ".bin");
+      }
+    }
+
+    // -------------------------------------------------------------------- Dump
+
+    async function dumpFirmware() {
+      if (!dfuDevice) {
+        log("No DFU device connected.");
+        return;
+      }
+      if (dumpInProgress) return;
+
+      dumpInProgress = true;
+      refreshButtons();
+
+      try {
+        var startAddr = parseInt(document.getElementById("start-addr").value.trim(), 16);
+        var maxLen = parseInt(document.getElementById("flash-size").value, 10);
+        var smartTrim = document.getElementById("chk-smart-trim").checked;
+
+        if (isNaN(startAddr) || isNaN(maxLen) || maxLen <= 0 || startAddr < 0 || startAddr > 0xffffffff) {
+          throw new Error("Invalid start address or flash size.");
+        }
+        startAddr = startAddr >>> 0;
+
+        // Clamp to the flash the bootloader actually reports; reading past the end
+        // makes the bootloader stall and would abort the whole dump.
+        if (dfuFlashLayout) {
+          if (startAddr >= dfuFlashLayout.start && startAddr < dfuFlashLayout.end) {
+            var avail = dfuFlashLayout.end - startAddr;
+            if (maxLen > avail) {
+              log("Requested length exceeds this device's flash; clamping " + maxLen + " -> " + avail + " bytes.");
+              maxLen = avail;
+            }
+          } else {
+            log("WARNING: start address " + hex(startAddr) + " is outside the reported flash range " +
+                hex(dfuFlashLayout.start) + " - " + hex(dfuFlashLayout.end - 1) + ".");
+          }
+        }
+        if (startAddr + maxLen > 0x100000000) {
+          throw new Error("Address range wraps past 0xFFFFFFFF.");
+        }
+
+        log("Preparing DfuSe read at " + hex(startAddr) + " (" + maxLen + " bytes, " + dfuTransferSize + " B blocks)...");
+        await ensureDfuIdle(dfuDevice, dfuInterfaceNumber);
+        await dfuseSetAddressPointer(dfuDevice, dfuInterfaceNumber, startAddr);
+        await ensureDfuIdle(dfuDevice, dfuInterfaceNumber);
+
+        var chunks = [];
+        var totalRead = 0;
+        var blockNum = 2; // DfuSe memory read starts at wValue = 2
+        var emptyRun = 0;
+        var earlyStopped = false;
+        var truncated = false;
+
+        while (totalRead < maxLen) {
+          var reqLen = Math.min(dfuTransferSize, maxLen - totalRead);
+          var blockStart = totalRead;
+          var block = await dfuseReadBlock(dfuDevice, dfuInterfaceNumber, blockNum, reqLen);
+          if (!block || block.length === 0) {
+            truncated = true;
+            break;
+          }
+
+          chunks.push(block);
+          totalRead += block.length;
+          blockNum++;
+
+          setProgress((totalRead / maxLen) * 100, "Reading flash: " + totalRead + " / " + maxLen + " bytes");
+
+          // A short block breaks the block-number -> address mapping, so stop here.
+          if (block.length < reqLen) {
+            truncated = true;
+            break;
+          }
+
+          if (smartTrim && blockStart >= SMART_TRIM_MIN_OFFSET) {
+            if (isUniformBlock(block, 0xff)) {
+              emptyRun += block.length;
+              if (emptyRun >= SMART_TRIM_EMPTY_RUN) {
+                earlyStopped = true;
+                log("Smart Trim: " + (emptyRun / 1024) + " KB of erased flash ending at offset 0x" +
+                    totalRead.toString(16).toUpperCase() + ", stopping early.");
+                break;
+              }
+            } else {
+              emptyRun = 0;
+            }
+          }
+        }
+
+        await ensureDfuIdle(dfuDevice, dfuInterfaceNumber);
+
+        if (truncated) {
+          log("WARNING: device returned less data than requested (" + totalRead + " of " + maxLen + " bytes). The dump is incomplete.");
+        }
+
+        var rawBuffer = new Uint8Array(totalRead);
+        var offset = 0;
+        for (var i = 0; i < chunks.length; i++) {
+          rawBuffer.set(chunks[i], offset);
+          offset += chunks[i].length;
+        }
+
+        var finalBuffer = smartTrim ? trimTrailingEmpty(rawBuffer) : rawBuffer;
+        lastDumpBuffer = finalBuffer;
+        lastBaseAddress = startAddr;
+
+        setProgress(100, "Completed (" + finalBuffer.length + " bytes)");
+        updateVerificationUI(finalBuffer, maxLen, earlyStopped);
+
+        var selectedFmt = document.getElementById("file-format").value;
+        triggerSave(selectedFmt);
+        log("Saved " + finalBuffer.length + " bytes as ." + selectedFmt + ".");
+      } catch (err) {
+        log("Dump failed: " + (err.message || err));
+        setProgress(0, "Error");
+      } finally {
+        dumpInProgress = false;
+        refreshButtons();
+      }
+    }
+
+    function updateVerificationUI(buf, requestedMax, earlyStopped) {
+      var card = document.getElementById("result-card");
+      card.style.display = "block";
+
+      var savedPct = requestedMax > 0 ? Math.max(0, Math.round((1 - buf.length / requestedMax) * 100)) : 0;
+      document.getElementById("stat-saved").textContent =
+        (buf.length / 1024).toFixed(1) + " KB (" + buf.length + " B)";
+      document.getElementById("stat-trimmed").textContent =
+        savedPct + "% trimmed" + (earlyStopped ? " (early stop)" : "");
+
+      var allZero = true;
+      var allFF = true;
+      var sampleLen = Math.min(buf.length, 4096);
+      for (var i = 0; i < sampleLen; i++) {
+        if (buf[i] !== 0x00) allZero = false;
+        if (buf[i] !== 0xff) allFF = false;
+      }
+
+      var rdpEl = document.getElementById("stat-rdp");
+      if (allZero || allFF) {
+        rdpEl.textContent = "Protected / Blank (RDP?)";
+        rdpEl.style.color = "var(--danger)";
+      } else {
+        rdpEl.textContent = "Unlocked (Valid Code)";
+        rdpEl.style.color = "var(--success)";
+      }
+
+      var vecEl = document.getElementById("stat-vectors");
+      if (buf.length >= 8) {
+        var dv = new DataView(buf.buffer, buf.byteOffset, 8);
+        var sp = dv.getUint32(0, true) >>> 0;
+        var reset = dv.getUint32(4, true) >>> 0;
+        // Plausibility: SP word-aligned inside RAM space, reset vector has the Thumb bit set.
+        var spOk = sp >= 0x10000000 && sp < 0x40000000 && (sp & 3) === 0;
+        var resetOk = (reset & 1) === 1 && reset >= 0x00000100 && reset < 0x20000000;
+        vecEl.textContent = hex(sp) + " / " + hex(reset) + (spOk && resetOk ? "" : "  (unusual)");
+        vecEl.style.color = spOk && resetOk ? "" : "var(--warn)";
+      } else {
+        vecEl.textContent = "-";
+        vecEl.style.color = "";
+      }
+
+      var previewBytes = Math.min(buf.length, 64);
+      var lines = [];
+      for (var row = 0; row < previewBytes; row += 16) {
+        var addrStr = ((lastBaseAddress + row) >>> 0).toString(16).toUpperCase().padStart(8, "0");
+        var hexCols = [];
+        for (var col = 0; col < 16 && row + col < previewBytes; col++) {
+          hexCols.push(buf[row + col].toString(16).toUpperCase().padStart(2, "0"));
+        }
+        lines.push(addrStr + ": " + hexCols.join(" "));
+      }
+      document.getElementById("hex-preview").textContent = lines.join("\n");
+    }
+
+    document.addEventListener("DOMContentLoaded", function () {
+      var savedMode = safeGetStorage("stm32_dfu_theme_mode") || "auto";
+      applyTheme(savedMode);
+      setInterval(function () {
+        if (memoryThemeMode === "auto") applyTheme("auto");
+      }, 60000);
+
+      var inFrame = false;
+      try { inFrame = window.self !== window.top; } catch (e) { inFrame = true; }
+      if (inFrame) {
+        document.getElementById("iframe-banner").style.display = "block";
+      }
+      if (!navigator.usb) {
+        document.getElementById("api-banner").style.display = "block";
+      } else {
+        navigator.usb.addEventListener("disconnect", onUsbDisconnect);
+      }
+
+      refreshButtons();
+      log("Ready. Click Connect Device: a board in DFU connects directly; a board running normal firmware is rebooted into DFU automatically.");
+      if (!navigator.serial) {
+        log("Web Serial is unavailable here, so automatic reboot-to-DFU is disabled. Use the BOOT button instead.");
+      }
+    });
+  </script>
+</body>
+</html>
