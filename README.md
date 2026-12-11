@@ -23,6 +23,15 @@ A zero-dependency, single-file browser utility (`stm32_dfu_dumper.html`) for rea
 6. **Light / Dark / Auto Theme Switcher**
    - Defaults to **Auto**, resolving to **Light** between `06:00` and `17:59` local time and **Dark** overnight (`18:00`–`05:59`), with `localStorage` persistence and safe `try/catch` fallbacks for sandboxed environments.
 
+7. **English / Ukrainian Interface (EN / УКР)**
+   - The language is picked automatically from the browser's language list (the first supported one wins, otherwise English). The EN / УКР switch in the header overrides it and the choice is remembered in `localStorage`. Everything is translated, including the activity log, status texts and the verification card, and it updates live when you switch.
+
+8. **Exit DFU (run firmware)**
+   - Leaves the bootloader without unplugging the board: sets the DfuSe address pointer to the start of flash, sends the zero-length manifest request and lets the bootloader jump into the application. The USB device then disappears, which is the expected result.
+
+9. **Favicon**
+   - An STM32 chip icon is embedded as a data URI, so the app stays a single self-contained HTML file.
+
 ---
 
 ## Quick Start
