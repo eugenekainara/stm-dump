@@ -393,7 +393,23 @@
       white-space: pre-wrap;
       word-break: break-word;
     }
-  </style>
+  
+    #dfu-dialog {
+      max-width: 440px;
+      padding: 24px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+    }
+    #dfu-dialog::backdrop {
+      background: rgba(15, 23, 42, 0.6);
+      cursor: pointer;
+    }
+    #dfu-dialog h2 { margin-top: 0; }
+    #dfu-dialog p { color: var(--text-muted); }
+</style>
 </head>
 <body>
 <div class="container">
@@ -535,6 +551,15 @@
   </div>
 </div>
 
+<dialog id="dfu-dialog" aria-labelledby="dfu-dialog-title">
+  <h2 id="dfu-dialog-title" data-i18n="dfuDlg.title">Select the bootloader</h2>
+  <p data-i18n="dfuDlg.text">The board was sent into DFU mode. Click anywhere, then pick STM32 BOOTLOADER in the browser window.</p>
+  <div class="btn-row">
+    <button type="button" class="btn primary" data-i18n="dfuDlg.pick" autofocus>Select bootloader</button>
+    <button type="button" class="btn" id="dfu-dialog-cancel" data-i18n="dfuDlg.cancel">Cancel</button>
+  </div>
+</dialog>
+
 <script>
   // ------------------------------------------------------------------- i18n
   var LANG_STORAGE_KEY = "stm32_dfu_lang";
@@ -557,6 +582,11 @@
       "conn.title": "1. Device Connection",
       "btn.connect": "Connect Device",
       "btn.selectSerial": "Select serial port to reboot FC",
+      "dfuDlg.title": "Select the bootloader",
+      "dfuDlg.text": "The board was sent into DFU mode. Click anywhere, then pick STM32 BOOTLOADER in the browser window.",
+      "dfuDlg.pick": "Select bootloader",
+      "dfuDlg.cancel": "Cancel",
+      "log.pickBootloader": "Pick STM32 BOOTLOADER in the browser window (it can take a few seconds to appear in the list).",
       "btn.disconnect": "Disconnect",
       "btn.exitDfu": "Exit DFU (run firmware)",
       "btn.exitDfuTip": "Leave the bootloader and start the firmware that is on the board",
@@ -649,6 +679,11 @@
       "conn.title": "1. Підключення пристрою",
       "btn.connect": "Підключити пристрій",
       "btn.selectSerial": "Вибрати послідовний порт для перезавантаження FC",
+      "dfuDlg.title": "Виберіть завантажувач",
+      "dfuDlg.text": "Плату переведено в режим DFU. Клацніть будь-де, а потім виберіть STM32 BOOTLOADER у вікні браузера.",
+      "dfuDlg.pick": "Вибрати завантажувач",
+      "dfuDlg.cancel": "Скасувати",
+      "log.pickBootloader": "Виберіть STM32 BOOTLOADER у вікні браузера (він може з’явитися у списку за кілька секунд).",
       "btn.disconnect": "Відключити",
       "btn.exitDfu": "Вийти з DFU (запустити прошивку)",
       "btn.exitDfuTip": "Вийти із завантажувача та запустити прошивку, що є на платі",
@@ -778,6 +813,19 @@
     { vendorId: 0x28e9 },                    // GigaDevice GD32
     { vendorId: 0x314b }                     // Geehy APM32
   ];
+
+  // Picker filters after a reboot to DFU: only bootloaders, not the firmware's own USB device.
+  var BOOTLOADER_PICKER_FILTERS = [
+    { classCode: 0xfe, subclassCode: 0x01 },
+    { vendorId: 0x0483, productId: 0xdf11 }
+  ];
+
+  // Chrome opens device pickers only within ~5 s of a click or key press on the page.
+  var GESTURE_LIFETIME_MS = 5000;
+  var lastGestureAt = 0;
+  ["pointerup", "keydown"].forEach(function (type) {
+    document.addEventListener(type, function () { lastGestureAt = Date.now(); }, true);
+  });
 
   var SMART_TRIM_MIN_OFFSET = 16384; // never early-stop inside the first 16 KB
   var SMART_TRIM_EMPTY_RUN = 16384;  // stop after this many consecutive 0xFF bytes
@@ -1269,7 +1317,7 @@
       var device = await navigator.usb.requestDevice({ filters: filters });
       var ready = await openDfuUsbDevice(device);
       if (!ready) {
-        await waitForDfuEnumeration(6000);
+        await connectBootloaderAfterReboot();
       }
     } catch (err) {
       if (err && err.name === "NotFoundError") {
@@ -1377,7 +1425,7 @@
     try {
       if (sent) {
         log(t("log.rebootSent"));
-        await waitForDfuEnumeration(5000);
+        await connectBootloaderAfterReboot();
       }
     } finally {
       rebootInProgress = false;
@@ -1385,28 +1433,104 @@
     }
   }
 
-  // Note: navigator.usb.getDevices() only lists devices this site already has
-  // permission for. A bootloader that has never been granted must be picked via
-  // "Connect Device" (WebUSB requires a user click), so a timeout here is normal
-  // on the first run.
-  async function waitForDfuEnumeration(timeoutMs) {
-    var start = Date.now();
-    while (Date.now() - start < timeoutMs) {
+  // Connects to the bootloader once the board re-enumerates. If this site was already granted
+  // access to it, no picker is needed. Otherwise the picker is opened while the original click
+  // is still valid (its list updates live, so the bootloader may show up after it opens). If
+  // that click has expired, a dialog collects a new one.
+  async function connectBootloaderAfterReboot() {
+    rebootInProgress = true;
+    refreshButtons();
+    try {
+      // Give a known bootloader time to appear, but keep a margin before the click expires.
+      var now = Date.now();
+      var pickAt = Math.min(now + 2500, lastGestureAt + GESTURE_LIFETIME_MS - 1000);
+      var status = await waitForKnownBootloader(function () { return Date.now() >= pickAt; });
+      if (status !== "timeout") return;
+
+      if (!navigator.userActivation || navigator.userActivation.isActive) {
+        if (await pickBootloader()) return;
+      }
+
+      // Keep polling behind the dialog: a known bootloader may still enumerate by itself.
+      var dialog = askForBootloaderClick();
+      var pollUntil = Date.now() + 6000;
+      status = await waitForKnownBootloader(function () {
+        return dialog.answered || Date.now() >= pollUntil;
+      });
+      if (status !== "timeout") {
+        dialog.close();
+        return;
+      }
+      if (await dialog.result && await pickBootloader()) return;
+      log(t("log.grantHint"));
+    } finally {
+      rebootInProgress = false;
+      refreshButtons();
+    }
+  }
+
+  // Polls devices this site already has permission for.
+  // Resolves to "connected", "failed" (found but could not be opened) or "timeout".
+  async function waitForKnownBootloader(shouldStop) {
+    while (true) {
       var devices = await navigator.usb.getDevices();
       for (var i = 0; i < devices.length; i++) {
         if (devices[i].vendorId === 0x0483 && devices[i].productId === 0xdf11 && !devices[i].opened) {
           try {
-            if (await openDfuUsbDevice(devices[i])) return true;
+            if (await openDfuUsbDevice(devices[i])) return "connected";
           } catch (e) {
             log(t("log.autoConnectFailed", { msg: describeConnectError(e) }));
-            return false;
+            return "failed";
           }
         }
       }
-      await sleep(350);
+      if (shouldStop()) return "timeout";
+      await sleep(200);
     }
-    log(t("log.grantHint"));
-    return false;
+  }
+
+  // Shows the browser's USB picker. Returns false only if the browser refused to show it,
+  // i.e. a fresh click is needed; a cancelled picker or a failed open is final.
+  async function pickBootloader() {
+    var openedAt = Date.now();
+    var device;
+    try {
+      log(t("log.pickBootloader"));
+      var showAll = document.getElementById("chk-all-usb").checked;
+      device = await navigator.usb.requestDevice({ filters: showAll ? [] : BOOTLOADER_PICKER_FILTERS });
+    } catch (e) {
+      // An instant NotFoundError means the browser dismissed the picker, not the user.
+      if (e.name === "SecurityError" || (e.name === "NotFoundError" && Date.now() - openedAt < 500)) return false;
+      log(e.name === "NotFoundError" ? t("log.usbCancelled") : t("log.connectError", { msg: describeConnectError(e) }));
+      return true;
+    }
+    try {
+      await openDfuUsbDevice(device);
+    } catch (e) {
+      log(t("log.connectError", { msg: describeConnectError(e) }));
+    }
+    return true;
+  }
+
+  // Modal where any click (or Enter) counts as the gesture the USB picker needs.
+  // result resolves to true on a click, false on Cancel / Esc.
+  function askForBootloaderClick() {
+    var el = document.getElementById("dfu-dialog");
+    var handle = { answered: false, result: null, close: function () { el.close(); } };
+    handle.result = new Promise(function (resolve) {
+      var accepted = false;
+      el.onclick = function (event) {
+        accepted = event.target.id !== "dfu-dialog-cancel";
+        handle.answered = true;
+        el.close();
+      };
+      el.onclose = function () {
+        handle.answered = true;
+        resolve(accepted);
+      };
+    });
+    el.showModal();
+    return handle;
   }
 
   async function disconnectDevice() {
