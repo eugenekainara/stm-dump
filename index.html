@@ -553,7 +553,7 @@
 
 <dialog id="dfu-dialog" aria-labelledby="dfu-dialog-title">
   <h2 id="dfu-dialog-title" data-i18n="dfuDlg.title">Select the bootloader</h2>
-  <p data-i18n="dfuDlg.text">The board was sent into DFU mode. Click anywhere, then pick STM32 BOOTLOADER in the browser window.</p>
+  <p id="dfu-dialog-text" data-i18n="dfuDlg.text">The board was sent into DFU mode. Click anywhere, then pick STM32 BOOTLOADER in the browser window.</p>
   <div class="btn-row">
     <button type="button" class="btn primary" data-i18n="dfuDlg.pick" autofocus>Select bootloader</button>
     <button type="button" class="btn" id="dfu-dialog-cancel" data-i18n="dfuDlg.cancel">Cancel</button>
@@ -584,6 +584,7 @@
       "btn.selectSerial": "Select serial port to reboot FC",
       "dfuDlg.title": "Select the bootloader",
       "dfuDlg.text": "The board was sent into DFU mode. Click anywhere, then pick STM32 BOOTLOADER in the browser window.",
+      "dfuDlg.textNoPort": "No serial port was selected. If the board is already in DFU mode, click anywhere, then pick STM32 BOOTLOADER in the browser window.",
       "dfuDlg.pick": "Select bootloader",
       "dfuDlg.cancel": "Cancel",
       "log.pickBootloader": "Pick STM32 BOOTLOADER in the browser window (it can take a few seconds to appear in the list).",
@@ -619,7 +620,7 @@
       "res.unusual": "  (unusual)",
       "log.title": "Activity Log",
       "log.clear": "Clear",
-      "log.ready": "Ready. Click Connect Device: a board in DFU connects directly; a board running normal firmware is rebooted into DFU automatically.",
+      "log.ready": "Ready. Click Connect Device and pick the board's serial port to reboot it into DFU. If the board is already in DFU, cancel that window and follow the prompt.",
       "log.noSerialDisabled": "Web Serial is unavailable here, so automatic reboot-to-DFU is disabled. Use the BOOT button instead.",
       "log.noWebusb": "ERROR: WebUSB (navigator.usb) is not supported in this browser context.",
       "log.usbCancelled": "USB device selection cancelled.",
@@ -681,6 +682,7 @@
       "btn.selectSerial": "Вибрати послідовний порт для перезавантаження FC",
       "dfuDlg.title": "Виберіть завантажувач",
       "dfuDlg.text": "Плату переведено в режим DFU. Клацніть будь-де, а потім виберіть STM32 BOOTLOADER у вікні браузера.",
+      "dfuDlg.textNoPort": "Послідовний порт не вибрано. Якщо плата вже в режимі DFU, клацніть будь-де, а потім виберіть STM32 BOOTLOADER у вікні браузера.",
       "dfuDlg.pick": "Вибрати завантажувач",
       "dfuDlg.cancel": "Скасувати",
       "log.pickBootloader": "Виберіть STM32 BOOTLOADER у вікні браузера (він може з’явитися у списку за кілька секунд).",
@@ -716,7 +718,7 @@
       "res.unusual": "  (незвично)",
       "log.title": "Журнал подій",
       "log.clear": "Очистити",
-      "log.ready": "Готово. Натисніть «Підключити пристрій»: плата в режимі DFU підключається одразу, а плата зі звичайною прошивкою автоматично перезавантажується в DFU.",
+      "log.ready": "Готово. Натисніть «Підключити пристрій» і виберіть послідовний порт плати, щоб перезавантажити її в DFU. Якщо плата вже в DFU, закрийте це вікно й дотримуйтеся підказки.",
       "log.noSerialDisabled": "Web Serial тут недоступний, тому автоматичне перезавантаження в DFU вимкнено. Скористайтеся кнопкою BOOT.",
       "log.noWebusb": "ПОМИЛКА: WebUSB (navigator.usb) не підтримується в цьому контексті браузера.",
       "log.usbCancelled": "Вибір USB-пристрою скасовано.",
@@ -820,12 +822,13 @@
     { vendorId: 0x0483, productId: 0xdf11 }
   ];
 
-  // Chrome opens device pickers only within ~5 s of a click or key press on the page.
-  var GESTURE_LIFETIME_MS = 5000;
-  var lastGestureAt = 0;
-  ["pointerup", "keydown"].forEach(function (type) {
-    document.addEventListener(type, function () { lastGestureAt = Date.now(); }, true);
-  });
+  // Serial picker filters: native-USB flight controllers from the same MCU vendors.
+  var SERIAL_PICKER_FILTERS = [
+    { usbVendorId: 0x0483 },
+    { usbVendorId: 0x2e3c },
+    { usbVendorId: 0x28e9 },
+    { usbVendorId: 0x314b }
+  ];
 
   var SMART_TRIM_MIN_OFFSET = 16384; // never early-stop inside the first 16 KB
   var SMART_TRIM_EMPTY_RUN = 16384;  // stop after this many consecutive 0xFF bytes
@@ -1312,6 +1315,27 @@
         }
       }
 
+      // Chrome shows only one device picker per click, so spend this click on the serial
+      // picker: that is the one that lets us reboot a board running normal firmware.
+      if (navigator.serial) {
+        var port = null;
+        try {
+          port = await navigator.serial.requestPort(
+            document.getElementById("chk-all-usb").checked ? {} : { filters: SERIAL_PICKER_FILTERS });
+        } catch (e) {
+          if (e.name !== "NotFoundError") throw e;
+        }
+        if (port) {
+          await rebootToDfu(0, 0, { port: port });
+          return;
+        }
+        // Nothing picked: the board may already be in DFU, where it has no serial port.
+        if (!(await askForBootloaderClick("dfuDlg.textNoPort").result)) {
+          log(t("log.serialCancelled"));
+          return;
+        }
+      }
+
       var showAll = document.getElementById("chk-all-usb").checked;
       var filters = showAll ? [] : DEVICE_PICKER_FILTERS;
       var device = await navigator.usb.requestDevice({ filters: filters });
@@ -1364,7 +1388,7 @@
     try {
       var pickStart = Date.now();
       try {
-        port = await findOrRequestSerialPort(vendorId, productId, opts.unfiltered);
+        port = opts.port || await findOrRequestSerialPort(vendorId, productId, opts.unfiltered);
       } catch (e) {
         // SecurityError: the click that opened the USB picker has expired.
         // Instant NotFoundError: Chrome dismissed the picker itself (a person cannot
@@ -1434,25 +1458,19 @@
   }
 
   // Connects to the bootloader once the board re-enumerates. If this site was already granted
-  // access to it, no picker is needed. Otherwise the picker is opened while the original click
-  // is still valid (its list updates live, so the bootloader may show up after it opens). If
-  // that click has expired, a dialog collects a new one.
+  // access to it, no picker is needed. Otherwise a dialog collects a click for the USB picker:
+  // the click that started the reboot was already spent on the previous picker.
   async function connectBootloaderAfterReboot() {
     rebootInProgress = true;
     refreshButtons();
     try {
-      // Give a known bootloader time to appear, but keep a margin before the click expires.
-      var now = Date.now();
-      var pickAt = Math.min(now + 2500, lastGestureAt + GESTURE_LIFETIME_MS - 1000);
-      var status = await waitForKnownBootloader(function () { return Date.now() >= pickAt; });
+      // Give a known bootloader time to appear before asking for a click.
+      var knownUntil = Date.now() + 2500;
+      var status = await waitForKnownBootloader(function () { return Date.now() >= knownUntil; });
       if (status !== "timeout") return;
 
-      if (!navigator.userActivation || navigator.userActivation.isActive) {
-        if (await pickBootloader()) return;
-      }
-
       // Keep polling behind the dialog: a known bootloader may still enumerate by itself.
-      var dialog = askForBootloaderClick();
+      var dialog = askForBootloaderClick("dfuDlg.text");
       var pollUntil = Date.now() + 6000;
       status = await waitForKnownBootloader(function () {
         return dialog.answered || Date.now() >= pollUntil;
@@ -1514,7 +1532,7 @@
 
   // Modal where any click (or Enter) counts as the gesture the USB picker needs.
   // result resolves to true on a click, false on Cancel / Esc.
-  function askForBootloaderClick() {
+  function askForBootloaderClick(textKey) {
     var el = document.getElementById("dfu-dialog");
     var handle = { answered: false, result: null, close: function () { el.close(); } };
     handle.result = new Promise(function (resolve) {
@@ -1529,6 +1547,9 @@
         resolve(accepted);
       };
     });
+    var text = document.getElementById("dfu-dialog-text");
+    text.setAttribute("data-i18n", textKey);
+    text.textContent = t(textKey);
     el.showModal();
     return handle;
   }

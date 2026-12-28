@@ -40,10 +40,10 @@ A zero-dependency, single-file browser utility (`stm32_dfu_dumper.html`) for rea
    - Open `stm32_dfu_dumper.html` directly in a top-level desktop Chromium tab (`file://` or `http://localhost:8000` via `python3 -m http.server`).
    - *Note:* WebUSB and Web Serial require a top-level secure context (`https://`, `http://localhost`, or local `file://`) and will not access hardware inside sandboxed preview iframes.
 2. **Enter DFU Mode:**
-   - Either hold the **BOOT** button while plugging in USB, **or** just plug in normally: choosing a board that is not in DFU in the **Connect Device** picker reboots it into the bootloader automatically.
-   - Browsers only let a page open a USB device the user has explicitly granted, so after the automatic reboot the page opens the USB picker again by itself: pick `STM32 BOOTLOADER` when it appears in the list. If the original click has expired by then (Chrome allows about 5 seconds), a dialog asks for a click anywhere to open that picker. Likewise, if the browser has already expired the click that opened the USB picker, the button becomes **Select serial port to reboot FC** for one extra click (subsequent sessions can auto-connect).
+   - Either hold the **BOOT** button while plugging in USB, **or** just plug in normally: click **Connect Device** and pick the board's serial port to reboot it into the bootloader.
+   - Browsers only let a page open a USB device the user has explicitly granted, and Chrome shows one device picker per click. The first time a board is used, a dialog therefore asks for a click anywhere after the reboot, then opens the USB picker for `STM32 BOOTLOADER`. A bootloader that was granted earlier connects without it.
 3. **Connect & Dump:**
-   - Click **Connect Device** and select `STM32 BOOTLOADER` (`0483:DF11`).
+   - If the board is already in DFU and was not granted before, cancel the serial port picker, click the dialog, and select `STM32 BOOTLOADER` (`0483:DF11`).
    - Select your MCU preset (default: `STM32F405 (1 MB)`), keep **Intel HEX (.hex)** and **Smart Trim Empty Flash** selected, and click **Dump & Download Firmware**.
 
 ---
