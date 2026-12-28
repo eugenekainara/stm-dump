@@ -11,7 +11,7 @@ A zero-dependency, single-file browser utility (`stm32_dfu_dumper.html`) for rea
    - Supports presets for **STM32F405 (1 MB)**, **STM32F411 (512 KB)**, **STM32F722 (512 KB)**, **STM32F745 (1 MB)**, **STM32F765 (2 MB)**, and **STM32H743 (2 MB)**, plus custom start address and length inputs.
    - Reads `wTransferSize` from the DFU functional descriptor (block N maps to `address + (N-2) * wTransferSize`, so a wrong size silently corrupts the dump), and parses the bootloader's memory-layout string (`@Internal Flash /0x08000000/...`) to **clamp the read length to the real flash size** instead of stalling on an oversized preset.
 2. **Automatic Bootloader Entry (`navigator.serial`)**
-   - **Connect Device** reboots a board running normal firmware into DFU automatically: it opens the flight controller's serial port at `115200` baud, transmits Betaflight/INAV `MSP_REBOOT` with the *reboot-to-bootloader* payload (`$M<\x01\x44\x01\x44`; without the payload byte the FC just restarts into firmware) along with a `#`/`bl`/`dfu` CLI fallback, and listens for `0x0483:0xDF11` (`STM32 BOOTLOADER`) to enumerate on USB.
+   - **Reboot to DFU & Connect** reboots a board running normal firmware into DFU automatically: it opens the flight controller's serial port at `115200` baud, transmits Betaflight/INAV `MSP_REBOOT` with the *reboot-to-bootloader* payload (`$M<\x01\x44\x01\x44`; without the payload byte the FC just restarts into firmware) along with a `#`/`bl`/`dfu` CLI fallback, and listens for `0x0483:0xDF11` (`STM32 BOOTLOADER`) to enumerate on USB.
    - Automatically issues USB `DFU_DETACH` (`0x00`) if a device is connected in runtime DFU mode (`bInterfaceProtocol = 0x01`).
 3. **Intel HEX (`.hex`) & Raw Binary (`.bin`) Export**
    - Defaults to **I32HEX (`.hex`)** using Extended Linear Address (`04`) records so dumped firmware can be loaded directly into Betaflight Configurator via **Load Firmware [Local]**.
@@ -40,10 +40,10 @@ A zero-dependency, single-file browser utility (`stm32_dfu_dumper.html`) for rea
    - Open `stm32_dfu_dumper.html` directly in a top-level desktop Chromium tab (`file://` or `http://localhost:8000` via `python3 -m http.server`).
    - *Note:* WebUSB and Web Serial require a top-level secure context (`https://`, `http://localhost`, or local `file://`) and will not access hardware inside sandboxed preview iframes.
 2. **Enter DFU Mode:**
-   - Either hold the **BOOT** button while plugging in USB, **or** just plug in normally: click **Connect Device** and pick the board's serial port to reboot it into the bootloader.
+   - Either hold the **BOOT** button while plugging in USB, **or** just plug in normally: click **Reboot to DFU & Connect** and pick the board's serial port to reboot it into the bootloader.
    - Browsers only let a page open a USB device the user has explicitly granted, and Chrome shows one device picker per click. The first time a board is used, a dialog therefore asks for a click anywhere after the reboot, then opens the USB picker for `STM32 BOOTLOADER`. A bootloader that was granted earlier connects without it.
 3. **Connect & Dump:**
-   - If the board is already in DFU and was not granted before, cancel the serial port picker, click the dialog, and select `STM32 BOOTLOADER` (`0483:DF11`).
+   - If the board is already in DFU, click **Connect (already in DFU)** and select `STM32 BOOTLOADER` (`0483:DF11`).
    - Select your MCU preset (default: `STM32F405 (1 MB)`), keep **Intel HEX (.hex)** and **Smart Trim Empty Flash** selected, and click **Dump & Download Firmware**.
 
 ---

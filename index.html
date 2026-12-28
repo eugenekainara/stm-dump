@@ -446,7 +446,8 @@
   <div class="card">
     <h2 data-i18n="conn.title">1. Device Connection</h2>
     <div class="btn-row">
-      <button type="button" class="btn primary" id="btn-connect" onclick="connectDevice()" data-i18n="btn.connect">Connect Device</button>
+      <button type="button" class="btn primary" id="btn-connect" onclick="connectDevice()" data-i18n="btn.connect">Reboot to DFU &amp; Connect</button>
+      <button type="button" class="btn primary" id="btn-connect-dfu" onclick="connectDevice(true)" data-i18n="btn.connectDfu">Connect (already in DFU)</button>
       <button type="button" class="btn" id="btn-disconnect" onclick="disconnectDevice()" disabled data-i18n="btn.disconnect">Disconnect</button>
       <button type="button" class="btn" id="btn-exit-dfu" onclick="exitDfu()" disabled data-i18n="btn.exitDfu" data-i18n-title="btn.exitDfuTip" title="Leave the bootloader and start the firmware that is on the board">Exit DFU (run firmware)</button>
     </div>
@@ -580,7 +581,8 @@
       "banner.iframe": "<strong>Sandboxed Preview Detected:</strong> Chrome blocks WebUSB and Web Serial inside embedded preview iframes. Download this HTML file and open it directly in a Chrome tab (<code>file://</code> or <code>http://localhost</code>) to connect to your flight controller.",
       "banner.api": "<strong>WebUSB Unavailable:</strong> Please use a desktop Chromium browser (Chrome, Edge, Opera) over <code>https://</code>, <code>http://localhost</code>, or a local file.",
       "conn.title": "1. Device Connection",
-      "btn.connect": "Connect Device",
+      "btn.connect": "Reboot to DFU & Connect",
+      "btn.connectDfu": "Connect (already in DFU)",
       "btn.selectSerial": "Select serial port to reboot FC",
       "dfuDlg.title": "Select the bootloader",
       "dfuDlg.text": "The board was sent into DFU mode. Click anywhere, then pick STM32 BOOTLOADER in the browser window.",
@@ -620,7 +622,7 @@
       "res.unusual": "  (unusual)",
       "log.title": "Activity Log",
       "log.clear": "Clear",
-      "log.ready": "Ready. Click Connect Device and pick the board's serial port to reboot it into DFU. If the board is already in DFU, cancel that window and follow the prompt.",
+      "log.ready": "Ready. If the board is running normal firmware, click 'Reboot to DFU & Connect' and pick its serial port. If it is already in DFU, click 'Connect (already in DFU)'.",
       "log.noSerialDisabled": "Web Serial is unavailable here, so automatic reboot-to-DFU is disabled. Use the BOOT button instead.",
       "log.noWebusb": "ERROR: WebUSB (navigator.usb) is not supported in this browser context.",
       "log.usbCancelled": "USB device selection cancelled.",
@@ -638,8 +640,8 @@
       "log.rebootError": "Reboot error: {msg}",
       "log.rebootSent": "Reboot command sent. Waiting for STM32 BOOTLOADER (0483:DF11) on USB...",
       "log.autoConnectFailed": "Auto-connect failed: {msg}",
-      "log.grantHint": "If the bootloader is in DFU mode, click 'Connect Device' and pick STM32 BOOTLOADER (browsers need a click to grant access to a newly enumerated USB device).",
-      "log.noSerial": "Web Serial is unavailable here, so the board cannot be rebooted automatically. Hold BOOT while plugging in USB, then click Connect Device.",
+      "log.grantHint": "If the bootloader is in DFU mode, click 'Connect (already in DFU)' and pick STM32 BOOTLOADER.",
+      "log.noSerial": "Web Serial is unavailable here, so the board cannot be rebooted automatically. Hold BOOT while plugging in USB, then click 'Connect (already in DFU)'.",
       "log.disconnected": "Disconnected.",
       "log.unplugged": "USB device unplugged.",
       "log.noDevice": "No DFU device connected.",
@@ -678,7 +680,8 @@
       "banner.iframe": "<strong>Виявлено ізольований перегляд:</strong> Chrome блокує WebUSB і Web Serial у вбудованих iframe. Завантажте цей HTML-файл і відкрийте його безпосередньо у вкладці Chrome (<code>file://</code> або <code>http://localhost</code>), щоб підключитися до польотного контролера.",
       "banner.api": "<strong>WebUSB недоступний:</strong> скористайтеся настільним браузером на основі Chromium (Chrome, Edge, Opera) через <code>https://</code>, <code>http://localhost</code> або локальний файл.",
       "conn.title": "1. Підключення пристрою",
-      "btn.connect": "Підключити пристрій",
+      "btn.connect": "Перезавантажити в DFU і підключити",
+      "btn.connectDfu": "Підключити (вже в DFU)",
       "btn.selectSerial": "Вибрати послідовний порт для перезавантаження FC",
       "dfuDlg.title": "Виберіть завантажувач",
       "dfuDlg.text": "Плату переведено в режим DFU. Клацніть будь-де, а потім виберіть STM32 BOOTLOADER у вікні браузера.",
@@ -718,7 +721,7 @@
       "res.unusual": "  (незвично)",
       "log.title": "Журнал подій",
       "log.clear": "Очистити",
-      "log.ready": "Готово. Натисніть «Підключити пристрій» і виберіть послідовний порт плати, щоб перезавантажити її в DFU. Якщо плата вже в DFU, закрийте це вікно й дотримуйтеся підказки.",
+      "log.ready": "Готово. Якщо на платі працює звичайна прошивка, натисніть «Перезавантажити в DFU і підключити» та виберіть її послідовний порт. Якщо плата вже в DFU, натисніть «Підключити (вже в DFU)».",
       "log.noSerialDisabled": "Web Serial тут недоступний, тому автоматичне перезавантаження в DFU вимкнено. Скористайтеся кнопкою BOOT.",
       "log.noWebusb": "ПОМИЛКА: WebUSB (navigator.usb) не підтримується в цьому контексті браузера.",
       "log.usbCancelled": "Вибір USB-пристрою скасовано.",
@@ -736,8 +739,8 @@
       "log.rebootError": "Помилка перезавантаження: {msg}",
       "log.rebootSent": "Команду перезавантаження надіслано. Очікую STM32 BOOTLOADER (0483:DF11) на USB...",
       "log.autoConnectFailed": "Автопідключення не вдалося: {msg}",
-      "log.grantHint": "Якщо завантажувач у режимі DFU, натисніть «Підключити пристрій» і виберіть STM32 BOOTLOADER (браузеру потрібен клік, щоб надати доступ до нового USB-пристрою).",
-      "log.noSerial": "Web Serial тут недоступний, тому плату не можна перезавантажити автоматично. Утримуйте BOOT під час підключення USB, потім натисніть «Підключити пристрій».",
+      "log.grantHint": "Якщо плата в режимі DFU, натисніть «Підключити (вже в DFU)» і виберіть STM32 BOOTLOADER.",
+      "log.noSerial": "Web Serial тут недоступний, тому плату не можна перезавантажити автоматично. Утримуйте BOOT під час підключення USB, потім натисніть «Підключити (вже в DFU)».",
       "log.disconnected": "Відключено.",
       "log.unplugged": "USB-пристрій відключено.",
       "log.noDevice": "Немає підключеного DFU-пристрою.",
@@ -928,6 +931,7 @@
     set("btn-disconnect", !connected || dumpInProgress || exitInProgress);
     set("btn-exit-dfu", !connected || busy);
     set("btn-connect", busy);
+    set("btn-connect-dfu", busy);
   }
 
   function renderConnLabel() {
@@ -1286,7 +1290,9 @@
     if (b) b.textContent = text;
   }
 
-  async function connectDevice() {
+  // alreadyInDfu: go straight to the USB picker. A board in DFU has no serial port, and the page
+  // cannot see a bootloader it was never granted, so the user has to say which case it is.
+  async function connectDevice(alreadyInDfu) {
     if (!navigator.usb) {
       log(t("log.noWebusb"));
       return;
@@ -1294,6 +1300,10 @@
 
     // Second click after a flight controller was found in normal mode: this click is the
     // user gesture Web Serial needs to show its port picker.
+    if (pendingReboot && alreadyInDfu) {
+      pendingReboot = null;
+      setConnectLabel(t("btn.connect"));
+    }
     if (pendingReboot) {
       var pending = pendingReboot;
       pendingReboot = null;
@@ -1317,7 +1327,7 @@
 
       // Chrome shows only one device picker per click, so spend this click on the serial
       // picker: that is the one that lets us reboot a board running normal firmware.
-      if (navigator.serial) {
+      if (navigator.serial && !alreadyInDfu) {
         var port = null;
         try {
           port = await navigator.serial.requestPort(
@@ -1337,7 +1347,7 @@
       }
 
       var showAll = document.getElementById("chk-all-usb").checked;
-      var filters = showAll ? [] : DEVICE_PICKER_FILTERS;
+      var filters = showAll ? [] : (alreadyInDfu ? BOOTLOADER_PICKER_FILTERS : DEVICE_PICKER_FILTERS);
       var device = await navigator.usb.requestDevice({ filters: filters });
       var ready = await openDfuUsbDevice(device);
       if (!ready) {
