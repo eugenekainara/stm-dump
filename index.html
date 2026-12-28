@@ -554,7 +554,7 @@
 
 <dialog id="dfu-dialog" aria-labelledby="dfu-dialog-title">
   <h2 id="dfu-dialog-title" data-i18n="dfuDlg.title">Select the bootloader</h2>
-  <p id="dfu-dialog-text" data-i18n="dfuDlg.text">The board was sent into DFU mode. Click anywhere, then pick STM32 BOOTLOADER in the browser window.</p>
+  <p data-i18n="dfuDlg.text">The board was sent into DFU mode. Click anywhere, then pick STM32 BOOTLOADER in the browser window.</p>
   <div class="btn-row">
     <button type="button" class="btn primary" data-i18n="dfuDlg.pick" autofocus>Select bootloader</button>
     <button type="button" class="btn" id="dfu-dialog-cancel" data-i18n="dfuDlg.cancel">Cancel</button>
@@ -586,7 +586,6 @@
       "btn.selectSerial": "Select serial port to reboot FC",
       "dfuDlg.title": "Select the bootloader",
       "dfuDlg.text": "The board was sent into DFU mode. Click anywhere, then pick STM32 BOOTLOADER in the browser window.",
-      "dfuDlg.textNoPort": "No serial port was selected. If the board is already in DFU mode, click anywhere, then pick STM32 BOOTLOADER in the browser window.",
       "dfuDlg.pick": "Select bootloader",
       "dfuDlg.cancel": "Cancel",
       "log.pickBootloader": "Pick STM32 BOOTLOADER in the browser window (it can take a few seconds to appear in the list).",
@@ -685,7 +684,6 @@
       "btn.selectSerial": "Вибрати послідовний порт для перезавантаження FC",
       "dfuDlg.title": "Виберіть завантажувач",
       "dfuDlg.text": "Плату переведено в режим DFU. Клацніть будь-де, а потім виберіть STM32 BOOTLOADER у вікні браузера.",
-      "dfuDlg.textNoPort": "Послідовний порт не вибрано. Якщо плата вже в режимі DFU, клацніть будь-де, а потім виберіть STM32 BOOTLOADER у вікні браузера.",
       "dfuDlg.pick": "Вибрати завантажувач",
       "dfuDlg.cancel": "Скасувати",
       "log.pickBootloader": "Виберіть STM32 BOOTLOADER у вікні браузера (він може з’явитися у списку за кілька секунд).",
@@ -1328,22 +1326,18 @@
       // Chrome shows only one device picker per click, so spend this click on the serial
       // picker: that is the one that lets us reboot a board running normal firmware.
       if (navigator.serial && !alreadyInDfu) {
-        var port = null;
+        var port;
         try {
           port = await navigator.serial.requestPort(
             document.getElementById("chk-all-usb").checked ? {} : { filters: SERIAL_PICKER_FILTERS });
         } catch (e) {
           if (e.name !== "NotFoundError") throw e;
-        }
-        if (port) {
-          await rebootToDfu(0, 0, { port: port });
-          return;
-        }
-        // Nothing picked: the board may already be in DFU, where it has no serial port.
-        if (!(await askForBootloaderClick("dfuDlg.textNoPort").result)) {
           log(t("log.serialCancelled"));
+          log(t("log.grantHint"));
           return;
         }
+        await rebootToDfu(0, 0, { port: port });
+        return;
       }
 
       var showAll = document.getElementById("chk-all-usb").checked;
@@ -1480,7 +1474,7 @@
       if (status !== "timeout") return;
 
       // Keep polling behind the dialog: a known bootloader may still enumerate by itself.
-      var dialog = askForBootloaderClick("dfuDlg.text");
+      var dialog = askForBootloaderClick();
       var pollUntil = Date.now() + 6000;
       status = await waitForKnownBootloader(function () {
         return dialog.answered || Date.now() >= pollUntil;
@@ -1542,7 +1536,7 @@
 
   // Modal where any click (or Enter) counts as the gesture the USB picker needs.
   // result resolves to true on a click, false on Cancel / Esc.
-  function askForBootloaderClick(textKey) {
+  function askForBootloaderClick() {
     var el = document.getElementById("dfu-dialog");
     var handle = { answered: false, result: null, close: function () { el.close(); } };
     handle.result = new Promise(function (resolve) {
@@ -1557,9 +1551,6 @@
         resolve(accepted);
       };
     });
-    var text = document.getElementById("dfu-dialog-text");
-    text.setAttribute("data-i18n", textKey);
-    text.textContent = t(textKey);
     el.showModal();
     return handle;
   }
